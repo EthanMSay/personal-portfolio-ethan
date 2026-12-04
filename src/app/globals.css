@@ -46,3 +46,87 @@ body {
   background: var(--accent);
   color: var(--background);
 }
+
+/* Hero orbital animations */
+
+@keyframes orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes core-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+
+  50% {
+    transform: scale(1.4);
+    opacity: 0.5;
+  }
+}
+
+.hero-orbit {
+  transform-origin: 150px 150px;
+  animation: orbit-spin linear infinite;
+}
+
+.hero-orbit-1 {
+  animation-duration: 24s;
+}
+
+.hero-orbit-2 {
+  animation-duration: 32s;
+  animation-direction: reverse;
+}
+
+.hero-orbit-3 {
+  animation-duration: 40s;
+}
+
+.hero-core {
+  transform-origin: 150px 150px;
+  animation: core-pulse 3s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-orbit,
+  .hero-core {
+    animation: none;
+  }
+}
+
+/* Scroll reveal animations */
+
+@keyframes reveal-in {
+  from {
+    opacity: 0.4;
+    transform: translateY(18px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.reveal-visible {
+  animation: reveal-in 700ms cubic-bezier(0.22, 1, 0.36, 1)
+    both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal-visible {
+    animation: none;
+  }
+
+  html {
+    scroll-behavior: auto;
+  }
+}

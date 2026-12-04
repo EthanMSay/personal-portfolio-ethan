@@ -1,36 +1,35 @@
 import Hero from "@/components/sections/Hero";
 import FeaturedProjects from "@/components/sections/FeaturedProjects";
+import About from "@/components/sections/About";
+import Experience from "@/components/sections/Experience";
+import Skills from "@/components/sections/Skills";
+import Contact from "@/components/sections/Contact";
+import Reveal from "@/components/ui/Reveal";
 
 export default function Home() {
   return (
     <main>
       <Hero />
 
-      <FeaturedProjects />
+      <Reveal>
+        <FeaturedProjects />
+      </Reveal>
 
-      {/* About */}
-      <section
-        id="about"
-        className="mx-auto max-w-6xl scroll-mt-28 px-6 pb-24"
-      >
-        <div className="border-t border-border pt-10">
+      <Reveal>
+        <About />
+      </Reveal>
 
-          <div className="flex items-center gap-4">
-            <span className="font-mono text-sm text-accent">
-              02 /
-            </span>
+      <Reveal>
+        <Experience />
+      </Reveal>
 
-            <h2 className="text-3xl font-semibold tracking-tight">
-              A little about me.
-            </h2>
-          </div>
+      <Reveal>
+        <Skills />
+      </Reveal>
 
-          <p className="mt-6 text-muted">
-            More about me coming soon.
-          </p>
-
-        </div>
-      </section>
+      <Reveal>
+        <Contact />
+      </Reveal>
     </main>
   );
 }
