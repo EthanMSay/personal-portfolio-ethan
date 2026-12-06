@@ -1,16 +1,19 @@
+"use client";
+
 import Link from "next/link";
 import ThemeToggle from "@/components/ui/ThemeToggle";
 import { personal } from "@/data/personal";
 import { ArrowUpRight } from "lucide-react";
+import { usePathname } from "next/navigation";
 
 const navigation = [
-  { label: "Work", href: "/projects" },
-  { label: "About", href: "/#about" },
-  { label: "Experience", href: "/#experience" },
-  { label: "Contact", href: "/#contact" },
+  { label: "Home", href: "/" },
+  { label: "Projects", href: "/projects" },
 ];
 
 export default function Header() {
+  const pathname = usePathname();
+
   return (
     <header className="sticky top-0 z-50 border-b border-border
                        bg-background/90 backdrop-blur-md">
@@ -31,17 +34,45 @@ export default function Header() {
         {/* Navigation */}
         <div className="flex items-center gap-4 sm:gap-8">
 
-          {navigation.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="text-sm text-muted transition-colors
-                         hover:text-foreground"
-            >
-              {item.label}
-            </Link>
-          ))}
+          {navigation.map((item) => {
+            const isActive =
+              item.href === "/"
+                ? pathname === "/"
+                : pathname === item.href ||
+                  pathname.startsWith(`${item.href}/`);
 
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={
+                  isActive
+                    ? pathname === item.href ? "page" : "location"
+                    : undefined
+                }
+                className={`relative py-2 text-sm
+                            transition-colors duration-200 ${
+                  isActive
+                    ? "font-medium text-foreground"
+                    : "text-muted hover:text-foreground"
+                }`}
+              >
+                {item.label}
+
+                {/* Active page indicator */}
+                <span
+                  aria-hidden="true"
+                  className={`absolute inset-x-0 bottom-0
+                              h-[2px] rounded-full bg-accent
+                              transition-transform duration-300 ${
+                    isActive ? "scale-x-100" : "scale-x-0"
+                  }`}
+                />
+              </Link>
+            );
+          })}
+
+          {/* Resume */}
           <a
             href={personal.links.resume}
             target="_blank"
