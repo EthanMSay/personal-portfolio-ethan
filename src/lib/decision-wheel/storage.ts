@@ -30,6 +30,7 @@ export function getDefaultSettings(): WheelSettings {
   return {
     text: DEFAULT_OPTIONS.join("\n"),
     mode: "simple",
+    removeWinner: false,
     entries: DEFAULT_OPTIONS.map((label, index) => ({
       id: `default-${index}`,
       label,
@@ -104,12 +105,13 @@ export function parseSettings(raw: string): WheelSettings {
         entries,
         text:
           typeof parsed.text === "string"
-            ? parsed.text
-            : entries.map((entry) => entry.label).join("\n"),
+          ? parsed.text
+          : entries.map((entry) => entry.label).join("\n"),
         mode:
           parsed.mode === "weighted"
-            ? "weighted"
-            : "simple",
+          ? "weighted"
+          : "simple",
+        removeWinner: parsed.removeWinner === true,
       };
     }
   } catch {
@@ -120,6 +122,7 @@ export function parseSettings(raw: string): WheelSettings {
   return {
     text: raw,
     mode: "simple",
+    removeWinner: false,
     entries: raw
       .split("\n")
       .map((label) => label.trim())

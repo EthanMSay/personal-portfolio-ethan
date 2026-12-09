@@ -17,4 +17,5 @@ export type WheelSettings = {
   text: string;
   entries: WheelEntry[];
   mode: WheelMode;
+  removeWinner: boolean;
 };

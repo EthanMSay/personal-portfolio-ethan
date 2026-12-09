@@ -213,12 +213,18 @@ export default function DecisionWheel() {
 
   const totalWeight = getTotalWeight(options);
 
-  function updateSettings(next: WheelSettings) {
+  function updateSettings(
+    next: WheelSettings,
+    clearWinner = true
+  ) {
     if (spinningRef.current) return;
 
     setLocalSettings(next);
     saveSettings(next);
-    setWinner(null);
+
+    if (clearWinner) {
+      setWinner(null);
+    }
   }
 
   function updateText(text: string) {
@@ -232,14 +238,20 @@ export default function DecisionWheel() {
     });
   }
 
-  function updateEntries(entries: WheelEntry[]) {
-    updateSettings({
-      ...settings,
-      entries,
-      text: entries
-        .map((entry) => entry.label)
-        .join("\n"),
-    });
+  function updateEntries(
+    entries: WheelEntry[],
+    clearWinner = true
+  ) {
+    updateSettings(
+      {
+        ...settings,
+        entries,
+        text: entries
+          .map((entry) => entry.label)
+          .join("\n"),
+      },
+      clearWinner
+    );
   }
 
   function changeMode(mode: WheelMode) {
@@ -247,6 +259,16 @@ export default function DecisionWheel() {
       ...settings,
       mode,
     });
+  }
+
+  function toggleRemoveWinner() {
+    updateSettings(
+      {
+        ...settings,
+        removeWinner: !settings.removeWinner,
+      },
+      false
+    );
   }
 
   function updateEntry(
@@ -351,9 +373,13 @@ export default function DecisionWheel() {
     ).matches;
 
     const duration = reducedMotion ? 1 : 4200;
-    const startTime = performance.now();
+    let startTime: number | null = null;
 
     function animate(now: number) {
+      if (startTime === null) {
+        startTime = now;
+      }
+
       const progress = Math.min(
         (now - startTime) / duration,
         1
@@ -379,10 +405,21 @@ export default function DecisionWheel() {
         angleRef.current =
           ((endAngle % TAU) + TAU) % TAU;
 
-        setWinner(entries[winnerIndex].label);
+        const winningEntry = entries[winnerIndex];
+
+        setWinner(winningEntry.label);
 
         spinningRef.current = false;
         setSpinning(false);
+
+        if (settings.removeWinner && entries.length > 1) {
+          updateEntries(
+            settings.entries.filter(
+              (entry) => entry.id !== winningEntry.id
+            ),
+            false
+          );
+        }
       }
     }
 
@@ -414,57 +451,126 @@ export default function DecisionWheel() {
   }
 
   return (
-    <div className="grid items-start gap-12 lg:grid-cols-2">
-
+    <div className="grid items-start gap-6 lg:grid-cols-2 lg:gap-8">
+      
       {/* Wheel */}
       <div className="flex flex-col items-center">
-        <div className="relative w-full max-w-[480px]">
-
+        <button
+          type="button"
+          onClick={spin}
+          disabled={spinning || options.length < 2}
+          aria-label="Spin the decision wheel"
+          className="relative w-full max-w-[480px]
+                    cursor-pointer rounded-full
+                    transition-[filter] duration-200
+                    enabled:hover:brightness-110
+                    enabled:active:brightness-95
+                    focus-visible:outline-2
+                    focus-visible:outline-accent
+                    focus-visible:outline-offset-4
+                    motion-reduce:transition-none
+                    disabled:cursor-default"
+        >
           {/* Pointer */}
-          <div
+          <span
             aria-hidden="true"
             className="absolute left-1/2 top-0 z-10
-                       h-0 w-0 -translate-x-1/2
-                       border-l-[12px] border-r-[12px]
-                       border-t-[28px]
-                       border-l-transparent
-                       border-r-transparent
-                       border-t-foreground"
+                      h-0 w-0 -translate-x-1/2
+                      border-l-[12px] border-r-[12px]
+                      border-t-[28px]
+                      border-l-transparent
+                      border-r-transparent
+                      border-t-foreground"
           />
 
           <canvas
             ref={canvasRef}
             width={960}
             height={960}
-            className="aspect-square w-full"
-            aria-label="Decision wheel"
+            className="aspect-square w-full
+                      transition-[filter] duration-200
+                      motion-reduce:transition-none"
+            aria-hidden="true"
           />
-        </div>
+        </button>
 
         {/* Winner */}
         <div
           aria-live="polite"
-          className="mt-6 min-h-[80px] text-center"
+          className="mt-2 min-h-[56px] w-full text-center"
         >
-          {winner && (
+          {winner ? (
             <>
               <p className="font-mono text-xs uppercase
                             tracking-widest text-muted">
                 The wheel has spoken
               </p>
 
-              <p className="mt-2 text-3xl font-bold
-                            text-accent">
+              <p className="mt-1 text-2xl font-bold text-accent">
                 {winner}!
               </p>
             </>
+          ) : (
+            <p className="mt-2 text-xs text-muted">
+              {spinning
+                ? "Spinning..."
+                : options.length < 2
+                  ? "Add at least two entries to spin."
+                  : "Click the wheel to spin"}
+            </p>
           )}
+        </div>
+
+        {/* Wheel actions */}
+        <div className="mt-2 w-full max-w-[480px]">
+          <button
+            type="button"
+            onClick={spin}
+            disabled={spinning || options.length < 2}
+            className="w-full rounded-lg bg-accent
+                       px-5 py-2.5 font-medium text-white
+                       transition-opacity hover:opacity-90
+                       disabled:cursor-not-allowed
+                       disabled:opacity-40"
+          >
+            {spinning ? "Spinning..." : "Spin the wheel"}
+          </button>
+
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={shuffle}
+              disabled={spinning}
+              className="flex items-center justify-center
+                         gap-2 rounded-lg border border-border
+                         px-4 py-2 text-sm text-muted
+                         transition-colors hover:text-foreground
+                         disabled:opacity-40"
+            >
+              <Shuffle size={15} />
+              Shuffle
+            </button>
+
+            <button
+              type="button"
+              onClick={reset}
+              disabled={spinning}
+              className="flex items-center justify-center
+                         gap-2 rounded-lg border border-border
+                         px-4 py-2 text-sm text-muted
+                         transition-colors hover:text-foreground
+                         disabled:opacity-40"
+            >
+              <RotateCcw size={15} />
+              Reset
+            </button>
+          </div>
         </div>
       </div>
 
       {/* Controls */}
       <div className="rounded-xl border border-border
-                      bg-surface p-6 sm:p-8">
+                      bg-surface p-4 sm:p-5">
 
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">
@@ -556,7 +662,8 @@ export default function DecisionWheel() {
             </div>
 
             {/* Entries */}
-            <div className="mt-2 max-h-[340px]
+            <div className="mt-2 
+                            max-h-[clamp(160px,30dvh,280px)]
                             space-y-2 overflow-y-auto
                             pr-1">
 
@@ -606,7 +713,7 @@ export default function DecisionWheel() {
                         placeholder="New entry"
                         className="w-full rounded-md
                                    border border-border
-                                   bg-background py-2
+                                   bg-background py-1.5
                                    pl-7 pr-2 text-sm
                                    outline-none
                                    focus:border-accent"
@@ -631,7 +738,7 @@ export default function DecisionWheel() {
                       }
                       className="w-full rounded-md
                                  border border-border
-                                 bg-background px-2 py-2
+                                 bg-background px-2 py-1.5
                                  text-center text-sm
                                  outline-none
                                  focus:border-accent"
@@ -707,53 +814,67 @@ export default function DecisionWheel() {
           </div>
         )}
 
-        {/* Spin */}
-        <button
-          type="button"
-          onClick={spin}
-          disabled={spinning || options.length < 2}
-          className="mt-5 w-full rounded-lg bg-accent
-                     px-5 py-3 font-medium text-white
-                     transition-opacity hover:opacity-90
-                     disabled:cursor-not-allowed
-                     disabled:opacity-40"
-        >
-          {spinning ? "Spinning..." : "Spin the wheel"}
-        </button>
+        {/* Wheel settings */}
+        <div className="mt-5 border-t border-border pt-5">
+          <h3 className="text-xs font-medium uppercase
+                        tracking-wider text-muted">
+            Settings
+          </h3>
 
-        {/* Shuffle and reset */}
-        <div className="mt-3 grid grid-cols-2 gap-3">
-          <button
-            type="button"
-            onClick={shuffle}
-            disabled={spinning}
-            className="flex items-center justify-center
-                       gap-2 rounded-lg border border-border
-                       px-4 py-2.5 text-sm text-muted
-                       transition-colors hover:text-foreground
-                       disabled:opacity-40"
-          >
-            <Shuffle size={15} />
-            Shuffle
-          </button>
+          <div className="mt-4 flex items-center
+                          justify-between gap-4">
 
-          <button
-            type="button"
-            onClick={reset}
-            disabled={spinning}
-            className="flex items-center justify-center
-                       gap-2 rounded-lg border border-border
-                       px-4 py-2.5 text-sm text-muted
-                       transition-colors hover:text-foreground
-                       disabled:opacity-40"
-          >
-            <RotateCcw size={15} />
-            Reset
-          </button>
+            <div>
+              <p
+                id="remove-winner-label"
+                className="text-sm font-medium"
+              >
+                Remove winner after spinning
+              </p>
+
+              <p
+                id="remove-winner-description"
+                className="mt-1 text-xs text-muted"
+              >
+                Automatically remove the selected entry.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.removeWinner}
+              aria-labelledby="remove-winner-label"
+              aria-describedby="remove-winner-description"
+              disabled={spinning}
+              onClick={toggleRemoveWinner}
+              className={`relative inline-flex h-6 w-11
+                          shrink-0 items-center rounded-full
+                          transition-colors
+                          focus-visible:outline-2
+                          focus-visible:outline-accent
+                          focus-visible:outline-offset-2
+                          disabled:opacity-40 ${
+                settings.removeWinner
+                  ? "bg-accent"
+                  : "bg-muted/30"
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4
+                            rounded-full bg-white
+                            transition-transform ${
+                  settings.removeWinner
+                    ? "translate-x-6"
+                    : "translate-x-1"
+                }`}
+              />
+            </button>
+          </div>
         </div>
 
         <p className="mt-5 text-center text-xs text-muted">
-          Your options and weights are saved automatically
+          Your options and settings are saved automatically
           on this device.
         </p>
       </div>
