@@ -9,6 +9,7 @@ import { usePathname } from "next/navigation";
 const navigation = [
   { label: "Home", href: "/" },
   { label: "Projects", href: "/projects" },
+  { label: "Playground", href: "/playground" },
 ];
 
 export default function Header() {
