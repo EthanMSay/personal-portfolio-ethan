@@ -139,3 +139,33 @@ export function shuffleEntries(
 
   return shuffled;
 }
+
+export function getRandomLandingAngle(
+  segment: WheelSegment
+): number {
+  const segmentAngle =
+    segment.endAngle - segment.startAngle;
+
+  // Avoid landing exactly on a segment boundary.
+  const padding = segmentAngle * 0.05;
+
+  return (
+    segment.startAngle +
+    padding +
+    Math.random() * (segmentAngle - padding * 2)
+  );
+}
+
+export function getPointerSegmentIndex(
+  segments: WheelSegment[],
+  angle: number
+): number {
+  const pointerAngle =
+    ((-Math.PI / 2 - angle) % TAU + TAU) % TAU;
+
+  return segments.findIndex(
+    (segment) =>
+      pointerAngle >= segment.startAngle &&
+      pointerAngle < segment.endAngle
+  );
+}

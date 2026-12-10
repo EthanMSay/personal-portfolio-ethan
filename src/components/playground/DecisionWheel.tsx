@@ -33,6 +33,8 @@ import {
   getSegments,
   selectWinner,
   shuffleEntries,
+  getRandomLandingAngle,
+  getPointerSegmentIndex,
 } from "@/lib/decision-wheel/utils";
 
 import {
@@ -43,6 +45,13 @@ import {
   parseSettings,
   saveSettings,
 } from "@/lib/decision-wheel/storage";
+
+import { celebrateWinner } from "@/lib/decision-wheel/confetti";
+
+import {
+  initializeAudio,
+  playTick,
+} from "@/lib/decision-wheel/sound";
 
 const COLORS = [
   "#7185B5",
@@ -271,6 +280,30 @@ export default function DecisionWheel() {
     );
   }
 
+  function toggleConfetti() {
+    updateSettings(
+      {
+        ...settings,
+        showConfetti: !settings.showConfetti,
+      },
+      false
+    );
+  }
+
+  function toggleSound() {
+    if (!settings.soundEnabled) {
+      initializeAudio();
+    }
+
+    updateSettings(
+      {
+        ...settings,
+        soundEnabled: !settings.soundEnabled,
+      },
+      false
+    );
+  }
+
   function updateEntry(
     id: string,
     changes: Partial<Pick<WheelEntry, "label" | "weight">>
@@ -346,18 +379,28 @@ export default function DecisionWheel() {
     const segments = getSegments(entries);
     const winningSegment = segments[winnerIndex];
 
+    if (settings.soundEnabled) {
+      initializeAudio();
+    }
+
+    let previousSegmentIndex = getPointerSegmentIndex(
+      segments,
+      angleRef.current
+    );
+
+    let lastTickTime = -Infinity;
+
     spinningRef.current = true;
     setSpinning(true);
     setWinner(null);
 
-    // Find the center of the winning segment.
-    const centerAngle =
-      (winningSegment.startAngle +
-        winningSegment.endAngle) / 2;
+    // Choose a random position within the winning segment.
+    const landingAngle =
+      getRandomLandingAngle(winningSegment);
 
-    // Align with the pointer at the top.
+    // Align the landing position with the pointer.
     const targetAngle =
-      -Math.PI / 2 - centerAngle;
+      -Math.PI / 2 - landingAngle;
 
     const startAngle = angleRef.current;
 
@@ -392,6 +435,25 @@ export default function DecisionWheel() {
         startAngle +
         (endAngle - startAngle) * eased;
 
+      if (settings.soundEnabled && !reducedMotion) {
+        const currentSegmentIndex = getPointerSegmentIndex(
+          segments,
+          angleRef.current
+        );
+
+        if (
+          currentSegmentIndex !== -1 &&
+          currentSegmentIndex !== previousSegmentIndex
+        ) {
+          if (now - lastTickTime >= 35) {
+            playTick();
+            lastTickTime = now;
+          }
+
+          previousSegmentIndex = currentSegmentIndex;
+        }
+      }
+
       drawWheel(
         canvasRef.current,
         entries,
@@ -411,6 +473,10 @@ export default function DecisionWheel() {
 
         spinningRef.current = false;
         setSpinning(false);
+
+        if (settings.showConfetti) {
+          celebrateWinner();
+        }
 
         if (settings.removeWinner && entries.length > 1) {
           updateEntries(
@@ -870,6 +936,108 @@ export default function DecisionWheel() {
                 }`}
               />
             </button>
+
+            {/* Confetti setting */}
+            <div className="mt-3 flex items-center
+                            justify-between gap-4">
+              <div>
+                <p
+                  id="show-confetti-label"
+                  className="text-sm font-medium"
+                >
+                  Show confetti
+                </p>
+
+                <p
+                  id="show-confetti-description"
+                  className="mt-1 text-xs text-muted"
+                >
+                  Celebrate when a winner is selected.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.showConfetti}
+                aria-labelledby="show-confetti-label"
+                aria-describedby="show-confetti-description"
+                disabled={spinning}
+                onClick={toggleConfetti}
+                className={`relative inline-flex h-6 w-11
+                            shrink-0 items-center rounded-full
+                            transition-colors
+                            focus-visible:outline-2
+                            focus-visible:outline-accent
+                            focus-visible:outline-offset-2
+                            disabled:opacity-40 ${
+                  settings.showConfetti
+                    ? "bg-accent"
+                    : "bg-muted/30"
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4
+                              rounded-full bg-white
+                              transition-transform ${
+                    settings.showConfetti
+                      ? "translate-x-6"
+                      : "translate-x-1"
+                  }`}
+                />
+              </button>
+            </div>
+
+            {/* Sound setting */}
+            <div className="mt-3 flex items-center
+                            justify-between gap-4">
+              <div>
+                <p
+                  id="sound-enabled-label"
+                  className="text-sm font-medium"
+                >
+                  Spinning sound
+                </p>
+
+                <p
+                  id="sound-enabled-description"
+                  className="mt-1 text-xs text-muted"
+                >
+                  Play a ticking sound while spinning.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.soundEnabled}
+                aria-labelledby="sound-enabled-label"
+                aria-describedby="sound-enabled-description"
+                disabled={spinning}
+                onClick={toggleSound}
+                className={`relative inline-flex h-6 w-11
+                            shrink-0 items-center rounded-full
+                            transition-colors
+                            focus-visible:outline-2
+                            focus-visible:outline-accent
+                            focus-visible:outline-offset-2
+                            disabled:opacity-40 ${
+                  settings.soundEnabled
+                    ? "bg-accent"
+                    : "bg-muted/30"
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4
+                              rounded-full bg-white
+                              transition-transform ${
+                    settings.soundEnabled
+                      ? "translate-x-6"
+                      : "translate-x-1"
+                  }`}
+                />
+              </button>
+            </div>
           </div>
         </div>
 

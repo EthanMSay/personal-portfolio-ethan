@@ -36,6 +36,8 @@ export function getDefaultSettings(): WheelSettings {
       label,
       weight: 1,
     })),
+    showConfetti: true,
+    soundEnabled: true,
   };
 }
 
@@ -112,6 +114,8 @@ export function parseSettings(raw: string): WheelSettings {
           ? "weighted"
           : "simple",
         removeWinner: parsed.removeWinner === true,
+        showConfetti: parsed.showConfetti !== false,
+        soundEnabled: parsed.soundEnabled === true,
       };
     }
   } catch {
@@ -123,6 +127,8 @@ export function parseSettings(raw: string): WheelSettings {
     text: raw,
     mode: "simple",
     removeWinner: false,
+    showConfetti: true,
+    soundEnabled: true,
     entries: raw
       .split("\n")
       .map((label) => label.trim())

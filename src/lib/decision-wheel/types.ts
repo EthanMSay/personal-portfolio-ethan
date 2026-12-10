@@ -18,4 +18,6 @@ export type WheelSettings = {
   entries: WheelEntry[];
   mode: WheelMode;
   removeWinner: boolean;
+  showConfetti: boolean;
+  soundEnabled: boolean;
 };
