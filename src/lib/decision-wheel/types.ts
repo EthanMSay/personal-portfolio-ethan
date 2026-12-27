@@ -21,3 +21,24 @@ export type WheelSettings = {
   showConfetti: boolean;
   soundEnabled: boolean;
 };
+
+export type WheelTemplate = {
+  id: string;
+  name: string;
+  description: string;
+  options: readonly string[];
+};
+
+export type SavedWheel = {
+  id: string;
+  name: string;
+  settings: WheelSettings;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type WheelLibrary = {
+  activeWheelId: string | null;
+  activeTemplateId: string | null;
+  wheels: SavedWheel[];
+};

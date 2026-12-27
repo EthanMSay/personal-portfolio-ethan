@@ -9,6 +9,10 @@ import {
 } from "react";
 
 import {
+  CheckCircle2,
+  Circle,
+  LayoutTemplate,
+  AlertCircle,
   RotateCcw,
   Shuffle,
   Plus,
@@ -35,6 +39,7 @@ import {
   shuffleEntries,
   getRandomLandingAngle,
   getPointerSegmentIndex,
+  areSettingsEqual,
 } from "@/lib/decision-wheel/utils";
 
 import {
@@ -51,7 +56,38 @@ import { celebrateWinner } from "@/lib/decision-wheel/confetti";
 import {
   initializeAudio,
   playTick,
+  playWinnerSound,
 } from "@/lib/decision-wheel/sound";
+
+import WheelSelector from "./WheelSelector";
+
+import {
+  WHEEL_TEMPLATES,
+  getTemplateSettings,
+} from "@/lib/decision-wheel/templates";
+
+import {
+  subscribeLibrary,
+  getLibrarySnapshot,
+  getLibraryServerSnapshot,
+  parseLibrary,
+  saveLibrary,
+  createSavedWheel,
+  addSavedWheel,
+  updateSavedWheel,
+  setActiveWheel,
+  setActiveTemplate,
+  getActiveWheel,
+  renameSavedWheel,
+  duplicateSavedWheel,
+  deleteSavedWheel,
+} from "@/lib/decision-wheel/savedwheels";
+
+import WheelDialog, {
+  type WheelDialogMode,
+} from "./WheelDialog";
+
+import WheelConfirmDialog from "./WheelConfirmDialog";
 
 const COLORS = [
   "#7185B5",
@@ -201,10 +237,70 @@ export default function DecisionWheel() {
     [snapshot]
   );
 
+  const librarySnapshot = useSyncExternalStore(
+    subscribeLibrary,
+    getLibrarySnapshot,
+    getLibraryServerSnapshot
+  );
+
+  const library = useMemo(
+    () => parseLibrary(librarySnapshot),
+    [librarySnapshot]
+  );
+
+  const activeWheel = getActiveWheel(library);
+
+  const activeTemplateId = library.activeTemplateId;
+
+  const [storageError, setStorageError] =
+    useState(false);
+  
+  const [dialog, setDialog] = useState<{
+    mode: WheelDialogMode;
+    initialName: string;
+  } | null>(null);
+
+  const [confirmation, setConfirmation] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    destructive?: boolean;
+    action: () => void;
+  } | null>(null);
+
   const [localSettings, setLocalSettings] =
     useState<WheelSettings | null>(null);
 
-  const settings = localSettings ?? savedSettings;
+  const settings =
+    activeWheel?.settings ??
+    localSettings ??
+    savedSettings;
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (library.activeWheelId) {
+      return false;
+    }
+
+    const template = WHEEL_TEMPLATES.find(
+      (template) => template.id === activeTemplateId
+    );
+
+    if (template) {
+      return !areSettingsEqual(
+        settings,
+        getTemplateSettings(template)
+      );
+    }
+
+    return !areSettingsEqual(
+      settings,
+      getDefaultSettings()
+    );
+  }, [
+    settings,
+    library.activeWheelId,
+    activeTemplateId,
+  ]);
 
   const [spinning, setSpinning] = useState(false);
 
@@ -228,12 +324,246 @@ export default function DecisionWheel() {
   ) {
     if (spinningRef.current) return;
 
+    if (library.activeWheelId) {
+      const nextLibrary = updateSavedWheel(
+        library,
+        library.activeWheelId,
+        next
+      );
+
+      if (!saveLibrary(nextLibrary)) {
+        setStorageError(true);
+        return;
+      }
+    }
+
     setLocalSettings(next);
-    saveSettings(next);
+
+    const saved = saveSettings(next);
+
+    setStorageError(
+      !saved && !library.activeWheelId
+    );
 
     if (clearWinner) {
       setWinner(null);
     }
+  }
+
+  function loadTemplate(
+    id: string,
+    skipConfirmation = false
+  ) {
+    if (spinningRef.current) return;
+
+    const template = WHEEL_TEMPLATES.find(
+      (template) => template.id === id
+    );
+
+    if (!template) return;
+
+    if (hasUnsavedChanges && !skipConfirmation) {
+      setConfirmation({
+        title: "Unsaved wheel",
+        description:
+          "Your current wheel contains unsaved changes. Switching wheels will discard these changes.",
+        confirmLabel: "Switch wheel",
+        action: () => loadTemplate(id, true),
+      });
+
+      return;
+    }
+
+    const nextSettings = getTemplateSettings(template);
+
+    const nextLibrary = setActiveTemplate(
+      library,
+      id
+    );
+
+    if (!saveLibrary(nextLibrary)) {
+      setStorageError(true);
+      return;
+    }
+
+    setLocalSettings(nextSettings);
+    setStorageError(!saveSettings(nextSettings));
+
+    angleRef.current = 0;
+    setWinner(null);
+  }
+
+  function loadSavedWheel(
+    id: string,
+    skipConfirmation = false
+  ) {
+    if (spinningRef.current) return;
+    if (library.activeWheelId === id) return;
+
+    const wheel = library.wheels.find(
+      (wheel) => wheel.id === id
+    );
+
+    if (!wheel) return;
+
+    if (hasUnsavedChanges && !skipConfirmation) {
+      setConfirmation({
+        title: "Unsaved wheel",
+        description:
+          "Your current wheel contains unsaved changes. Switching wheels will discard these changes.",
+        confirmLabel: "Switch wheel",
+        action: () => loadSavedWheel(id, true),
+      });
+
+      return;
+    }
+
+    const nextLibrary = setActiveWheel(
+      library,
+      id
+    );
+
+    if (!saveLibrary(nextLibrary)) {
+      setStorageError(true);
+      return;
+    }
+
+    setStorageError(false);
+    setLocalSettings(wheel.settings);
+    saveSettings(wheel.settings);
+
+    angleRef.current = 0;
+    setWinner(null);
+  }
+
+  function newWheel() {
+    loadTemplate("blank");
+  }
+
+  function saveCurrentWheel() {
+    if (spinningRef.current) return;
+
+    const template = WHEEL_TEMPLATES.find(
+      (template) => template.id === activeTemplateId
+    );
+
+    setDialog({
+      mode: "save",
+      initialName: activeWheel
+        ? `${activeWheel.name} (Copy)`.slice(0, 60)
+        : template?.name ?? "My Wheel",
+    });
+  }
+
+  function renameCurrentWheel() {
+    if (spinningRef.current || !activeWheel) return;
+
+    setDialog({
+      mode: "rename",
+      initialName: activeWheel.name,
+    });
+  }
+
+  function duplicateCurrentWheel() {
+    if (spinningRef.current || !activeWheel) return;
+
+    const nextLibrary = duplicateSavedWheel(
+      library,
+      activeWheel.id
+    );
+
+    const duplicate = getActiveWheel(nextLibrary);
+
+    if (!duplicate) return;
+
+    if (!saveLibrary(nextLibrary)) {
+      setStorageError(true);
+      return;
+    }
+
+    setStorageError(false);
+    setLocalSettings(duplicate.settings);
+    saveSettings(duplicate.settings);
+
+    setWinner(null);
+  }
+
+  function deleteCurrentWheel() {
+    if (spinningRef.current || !activeWheel) return;
+
+    setDialog({
+      mode: "delete",
+      initialName: activeWheel.name,
+    });
+  }
+
+  function confirmWheelDialog(name: string) {
+    if (!dialog || spinningRef.current) return;
+
+    if (dialog.mode === "save") {
+      if (!name.trim()) return;
+
+      const wheel = createSavedWheel(
+        name,
+        settings
+      );
+
+      const nextLibrary = addSavedWheel(
+        library,
+        wheel
+      );
+
+      if (!saveLibrary(nextLibrary)) {
+        setStorageError(true);
+        setDialog(null);
+        return;
+      }
+
+      setLocalSettings(wheel.settings);
+      saveSettings(wheel.settings);
+    }
+
+    if (dialog.mode === "rename") {
+      if (!activeWheel || !name.trim()) return;
+
+      const nextLibrary = renameSavedWheel(
+        library,
+        activeWheel.id,
+        name
+      );
+
+      if (!saveLibrary(nextLibrary)) {
+        setStorageError(true);
+        setDialog(null);
+        return;
+      }
+    }
+
+    if (dialog.mode === "delete") {
+      if (!activeWheel) return;
+
+      const currentSettings = structuredClone(settings);
+
+      const nextLibrary = deleteSavedWheel(
+        library,
+        activeWheel.id
+      );
+
+      if (!saveLibrary(nextLibrary)) {
+        setStorageError(true);
+        setDialog(null);
+        return;
+      }
+
+      // Preserve the current wheel as an unsaved draft.
+      setLocalSettings(currentSettings);
+      setStorageError(!saveSettings(currentSettings));
+      setDialog(null);
+      return;
+    }
+
+    setStorageError(false);
+    setDialog(null);
   }
 
   function updateText(text: string) {
@@ -474,6 +804,12 @@ export default function DecisionWheel() {
         spinningRef.current = false;
         setSpinning(false);
 
+        if (settings.soundEnabled) {
+          window.setTimeout(() => {
+            playWinnerSound();
+          }, 100);
+        }
+
         if (settings.showConfetti) {
           celebrateWinner();
         }
@@ -503,475 +839,529 @@ export default function DecisionWheel() {
   function reset() {
     if (spinningRef.current) return;
 
-    angleRef.current = 0;
-
-    const defaults = getDefaultSettings();
-
-    updateSettings(defaults);
-
-    drawWheel(
-      canvasRef.current,
-      defaults.entries,
-      0
+    const template = WHEEL_TEMPLATES.find(
+      (template) => template.id === activeTemplateId
     );
+
+    const blankTemplate = WHEEL_TEMPLATES.find(
+      (template) => template.id === "blank"
+    );
+
+    const defaults = template
+      ? getTemplateSettings(template)
+      : blankTemplate
+        ? getTemplateSettings(blankTemplate)
+        : getDefaultSettings();
+
+    if (areSettingsEqual(settings, defaults)) {
+      return;
+    }
+
+    setConfirmation({
+      title: "Reset wheel?",
+      description: activeWheel
+        ? `This will clear all entries in "${activeWheel.name}" and automatically save the changes.`
+        : template
+          ? "This will restore the original template and discard your current changes."
+          : "This will clear all entries and restore the default settings.",
+      confirmLabel: "Reset wheel",
+      destructive: true,
+      action: () => {
+        if (spinningRef.current) return;
+
+        angleRef.current = 0;
+        updateSettings(defaults);
+      },
+    });
   }
 
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-2 lg:gap-8">
-      
-      {/* Wheel */}
-      <div className="flex flex-col items-center">
-        <button
-          type="button"
-          onClick={spin}
-          disabled={spinning || options.length < 2}
-          aria-label="Spin the decision wheel"
-          className="relative w-full max-w-[480px]
-                    cursor-pointer rounded-full
-                    transition-[filter] duration-200
-                    enabled:hover:brightness-110
-                    enabled:active:brightness-95
-                    focus-visible:outline-2
-                    focus-visible:outline-accent
-                    focus-visible:outline-offset-4
-                    motion-reduce:transition-none
-                    disabled:cursor-default"
-        >
-          {/* Pointer */}
-          <span
-            aria-hidden="true"
-            className="absolute left-1/2 top-0 z-10
-                      h-0 w-0 -translate-x-1/2
-                      border-l-[12px] border-r-[12px]
-                      border-t-[28px]
-                      border-l-transparent
-                      border-r-transparent
-                      border-t-foreground"
-          />
+    <div className="space-y-6">
+      <WheelSelector
+        wheels={library.wheels}
+        templates={WHEEL_TEMPLATES}
+        activeWheelId={library.activeWheelId}
+        activeTemplateId={activeTemplateId}
+        disabled={spinning}
+        onSelectWheel={loadSavedWheel}
+        onSelectTemplate={loadTemplate}
+        onNew={newWheel}
+        onSave={saveCurrentWheel}
+        onRename={renameCurrentWheel}
+        onDuplicate={duplicateCurrentWheel}
+        onDelete={deleteCurrentWheel}
+      />
 
-          <canvas
-            ref={canvasRef}
-            width={960}
-            height={960}
-            className="aspect-square w-full
-                      transition-[filter] duration-200
-                      motion-reduce:transition-none"
-            aria-hidden="true"
-          />
-        </button>
+      {dialog && (
+        <WheelDialog
+          mode={dialog.mode}
+          initialName={dialog.initialName}
+          onClose={() => setDialog(null)}
+          onConfirm={confirmWheelDialog}
+        />
+      )}
 
-        {/* Winner */}
-        <div
-          aria-live="polite"
-          className="mt-2 min-h-[56px] w-full text-center"
-        >
-          {winner ? (
-            <>
-              <p className="font-mono text-xs uppercase
-                            tracking-widest text-muted">
-                The wheel has spoken
-              </p>
+      {confirmation && (
+        <WheelConfirmDialog
+          title={confirmation.title}
+          description={confirmation.description}
+          confirmLabel={confirmation.confirmLabel}
+          destructive={confirmation.destructive}
+          onClose={() => setConfirmation(null)}
+          onConfirm={() => {
+            const action = confirmation.action;
 
-              <p className="mt-1 text-2xl font-bold text-accent">
-                {winner}!
-              </p>
-            </>
-          ) : (
-            <p className="mt-2 text-xs text-muted">
-              {spinning
-                ? "Spinning..."
-                : options.length < 2
-                  ? "Add at least two entries to spin."
-                  : "Click the wheel to spin"}
-            </p>
-          )}
-        </div>
+            setConfirmation(null);
+            action();
+          }}
+        />
+      )}
 
-        {/* Wheel actions */}
-        <div className="mt-2 w-full max-w-[480px]">
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex items-center gap-1.5
+                  text-xs text-muted"
+      >
+        {storageError ? (
+          <>
+            <AlertCircle
+              size={13}
+              className="text-red-400"
+            />
+            Unable to save changes
+          </>
+        ) : activeWheel ? (
+          <>
+            <CheckCircle2
+              size={13}
+              className="text-emerald-500"
+            />
+            All changes saved
+          </>
+        ) : hasUnsavedChanges ? (
+          <>
+            <Circle
+              size={10}
+              className="fill-amber-500 text-amber-500"
+            />
+            Unsaved wheel · Save as to keep it
+          </>
+        ) : (
+          <>
+            <LayoutTemplate size={13} />
+            {activeTemplateId
+              ? "Default template"
+              : "Current wheel"}
+          </>
+        )}
+      </div>
+
+      <div className="grid items-start gap-6 lg:grid-cols-2 lg:gap-8">
+
+        {/* Wheel */}
+        <div className="flex flex-col items-center">
           <button
             type="button"
             onClick={spin}
             disabled={spinning || options.length < 2}
-            className="w-full rounded-lg bg-accent
-                       px-5 py-2.5 font-medium text-white
-                       transition-opacity hover:opacity-90
-                       disabled:cursor-not-allowed
-                       disabled:opacity-40"
+            aria-label="Spin the decision wheel"
+            className="relative w-full max-w-[480px]
+                      cursor-pointer rounded-full
+                      transition-[filter] duration-200
+                      enabled:hover:brightness-110
+                      enabled:active:brightness-95
+                      focus-visible:outline-2
+                      focus-visible:outline-accent
+                      focus-visible:outline-offset-4
+                      motion-reduce:transition-none
+                      disabled:cursor-default"
           >
-            {spinning ? "Spinning..." : "Spin the wheel"}
+            {/* Pointer */}
+            <span
+              aria-hidden="true"
+              className="absolute left-1/2 top-0 z-10
+                        h-0 w-0 -translate-x-1/2
+                        border-l-[12px] border-r-[12px]
+                        border-t-[28px]
+                        border-l-transparent
+                        border-r-transparent
+                        border-t-foreground"
+            />
+
+            <canvas
+              ref={canvasRef}
+              width={960}
+              height={960}
+              className="aspect-square w-full
+                        transition-[filter] duration-200
+                        motion-reduce:transition-none"
+              aria-hidden="true"
+            />
           </button>
 
-          <div className="mt-2 grid grid-cols-2 gap-2">
+          {/* Winner */}
+          <div
+            aria-live="polite"
+            className="mt-2 min-h-[56px] w-full text-center"
+          >
+            {winner ? (
+              <>
+                <p className="font-mono text-xs uppercase
+                              tracking-widest text-muted">
+                  The wheel has spoken
+                </p>
+
+                <p className="mt-1 text-2xl font-bold text-accent">
+                  {winner}!
+                </p>
+              </>
+            ) : (
+              <p className="mt-2 text-xs text-muted">
+                {spinning
+                  ? "Spinning..."
+                  : options.length < 2
+                    ? "Add at least two entries to spin."
+                    : "Click the wheel to spin"}
+              </p>
+            )}
+          </div>
+
+          {/* Wheel actions */}
+          <div className="mt-2 w-full max-w-[480px]">
             <button
               type="button"
-              onClick={shuffle}
-              disabled={spinning}
-              className="flex items-center justify-center
-                         gap-2 rounded-lg border border-border
-                         px-4 py-2 text-sm text-muted
-                         transition-colors hover:text-foreground
-                         disabled:opacity-40"
+              onClick={spin}
+              disabled={spinning || options.length < 2}
+              className="w-full rounded-lg bg-accent
+                        px-5 py-2.5 font-medium text-white
+                        transition-opacity hover:opacity-90
+                        disabled:cursor-not-allowed
+                        disabled:opacity-40"
             >
-              <Shuffle size={15} />
-              Shuffle
+              {spinning ? "Spinning..." : "Spin the wheel"}
             </button>
 
-            <button
-              type="button"
-              onClick={reset}
-              disabled={spinning}
-              className="flex items-center justify-center
-                         gap-2 rounded-lg border border-border
-                         px-4 py-2 text-sm text-muted
-                         transition-colors hover:text-foreground
-                         disabled:opacity-40"
-            >
-              <RotateCcw size={15} />
-              Reset
-            </button>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={shuffle}
+                disabled={spinning}
+                className="flex items-center justify-center
+                          gap-2 rounded-lg border border-border
+                          px-4 py-2 text-sm text-muted
+                          transition-colors hover:text-foreground
+                          disabled:opacity-40"
+              >
+                <Shuffle size={15} />
+                Shuffle
+              </button>
+
+              <button
+                type="button"
+                onClick={reset}
+                disabled={spinning}
+                className="flex items-center justify-center
+                          gap-2 rounded-lg border border-border
+                          px-4 py-2 text-sm text-muted
+                          transition-colors hover:text-foreground
+                          disabled:opacity-40"
+              >
+                <RotateCcw size={15} />
+                Reset
+              </button>
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Controls */}
-      <div className="rounded-xl border border-border
-                      bg-surface p-4 sm:p-5">
+        {/* Controls */}
+        <div className="rounded-xl border border-border
+                        bg-surface p-4 sm:p-5">
 
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">
-            Your options
-          </h2>
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold">
+              Your options
+            </h2>
 
-          <span className="text-xs text-muted">
-            {options.length} entries
-          </span>
-        </div>
+            <span className="text-xs text-muted">
+              {options.length} entries
+            </span>
+          </div>
 
-        {/* Mode selector */}
-        <div className="mt-5 grid grid-cols-2 gap-1
-                        rounded-lg border border-border
-                        bg-background p-1">
+          {/* Mode selector */}
+          <div className="mt-5 grid grid-cols-2 gap-1
+                          rounded-lg border border-border
+                          bg-background p-1">
 
-          {(["simple", "weighted"] as const).map(
-            (mode) => (
-              <button
-                key={mode}
-                type="button"
+            {(["simple", "weighted"] as const).map(
+              (mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  disabled={spinning}
+                  aria-pressed={settings.mode === mode}
+                  onClick={() => changeMode(mode)}
+                  className={`rounded-md px-3 py-2 text-sm
+                              font-medium transition-colors
+                              disabled:opacity-50 ${
+                    settings.mode === mode
+                      ? "bg-accent/15 text-accent"
+                      : "text-muted hover:text-foreground"
+                  }`}
+                >
+                  {mode === "simple"
+                    ? "Simple"
+                    : "Weighted"}
+                </button>
+              )
+            )}
+          </div>
+
+          {/* Simple editor */}
+          {settings.mode === "simple" && (
+            <>
+              <p className="mt-4 text-sm text-muted">
+                Enter one option per line, up to 50 options.
+                All entries have an equal chance.
+              </p>
+
+              <textarea
+                id="wheel-options"
+                aria-label="Wheel options"
+                value={settings.text}
                 disabled={spinning}
-                aria-pressed={settings.mode === mode}
-                onClick={() => changeMode(mode)}
-                className={`rounded-md px-3 py-2 text-sm
-                            font-medium transition-colors
-                            disabled:opacity-50 ${
-                  settings.mode === mode
-                    ? "bg-accent/15 text-accent"
-                    : "text-muted hover:text-foreground"
-                }`}
-              >
-                {mode === "simple"
-                  ? "Simple"
-                  : "Weighted"}
-              </button>
-            )
+                onChange={(event) =>
+                  updateText(event.target.value)
+                }
+                className="mt-4 min-h-[240px] w-full
+                          resize-y rounded-lg
+                          border border-border
+                          bg-background p-4
+                          text-sm leading-7
+                          outline-none transition-colors
+                          focus:border-accent
+                          disabled:opacity-50"
+                placeholder={"Option 1\nOption 2\nOption 3"}
+              />
+            </>
           )}
-        </div>
 
-        {/* Simple editor */}
-        {settings.mode === "simple" && (
-          <>
-            <p className="mt-4 text-sm text-muted">
-              Enter one option per line, up to 50 options.
-              All entries have an equal chance.
-            </p>
+          {/* Weighted editor */}
+          {settings.mode === "weighted" && (
+            <div className="mt-4">
 
-            <textarea
-              id="wheel-options"
-              aria-label="Wheel options"
-              value={settings.text}
-              disabled={spinning}
-              onChange={(event) =>
-                updateText(event.target.value)
-              }
-              className="mt-4 min-h-[240px] w-full
-                         resize-y rounded-lg
-                         border border-border
-                         bg-background p-4
-                         text-sm leading-7
-                         outline-none transition-colors
-                         focus:border-accent
-                         disabled:opacity-50"
-              placeholder={"Option 1\nOption 2\nOption 3"}
-            />
-          </>
-        )}
+              <p className="text-sm leading-relaxed
+                            text-muted">
+                Higher weights increase an entry&apos;s
+                chance of being selected.
+              </p>
 
-        {/* Weighted editor */}
-        {settings.mode === "weighted" && (
-          <div className="mt-4">
+              {/* Column headings */}
+              <div className="mt-5 grid
+                              grid-cols-[minmax(0,1fr)_64px_52px_24px]
+                              gap-2 text-[10px] uppercase
+                              tracking-wider text-muted">
+                <span>Entry</span>
+                <span className="text-center">Weight</span>
+                <span className="text-right">Chance</span>
+                <span />
+              </div>
 
-            <p className="text-sm leading-relaxed
-                          text-muted">
-              Higher weights increase an entry&apos;s
-              chance of being selected.
-            </p>
+              {/* Entries */}
+              <div className="mt-2 
+                              max-h-[clamp(160px,30dvh,280px)]
+                              space-y-2 overflow-y-auto
+                              pr-1">
 
-            {/* Column headings */}
-            <div className="mt-5 grid
-                            grid-cols-[minmax(0,1fr)_64px_52px_24px]
-                            gap-2 text-[10px] uppercase
-                            tracking-wider text-muted">
-              <span>Entry</span>
-              <span className="text-center">Weight</span>
-              <span className="text-right">Chance</span>
-              <span />
-            </div>
+                {settings.entries.map((entry) => {
+                  const activeIndex = options.findIndex(
+                    (option) => option.id === entry.id
+                  );
 
-            {/* Entries */}
-            <div className="mt-2 
-                            max-h-[clamp(160px,30dvh,280px)]
-                            space-y-2 overflow-y-auto
-                            pr-1">
+                  const probability =
+                    activeIndex !== -1 && totalWeight > 0
+                      ? (entry.weight / totalWeight) * 100
+                      : 0;
 
-              {settings.entries.map((entry) => {
-                const activeIndex = options.findIndex(
-                  (option) => option.id === entry.id
-                );
+                  return (
+                    <div
+                      key={entry.id}
+                      className="grid items-center
+                                grid-cols-[minmax(0,1fr)_64px_52px_24px]
+                                gap-2"
+                    >
+                      {/* Label */}
+                      <div className="relative min-w-0">
+                        <span
+                          className="absolute left-3 top-1/2
+                                    h-2 w-2 -translate-y-1/2
+                                    rounded-full"
+                          style={{
+                            backgroundColor:
+                              activeIndex >= 0
+                                ? COLORS[
+                                    activeIndex % COLORS.length
+                                  ]
+                                : "transparent",
+                          }}
+                        />
 
-                const probability =
-                  activeIndex !== -1 && totalWeight > 0
-                    ? (entry.weight / totalWeight) * 100
-                    : 0;
+                        <input
+                          type="text"
+                          aria-label="Entry name"
+                          value={entry.label}
+                          disabled={spinning}
+                          onChange={(event) =>
+                            updateEntry(entry.id, {
+                              label: event.target.value,
+                            })
+                          }
+                          placeholder="New entry"
+                          className="w-full rounded-md
+                                    border border-border
+                                    bg-background py-1.5
+                                    pl-7 pr-2 text-sm
+                                    outline-none
+                                    focus:border-accent"
+                        />
+                      </div>
 
-                return (
-                  <div
-                    key={entry.id}
-                    className="grid items-center
-                               grid-cols-[minmax(0,1fr)_64px_52px_24px]
-                               gap-2"
-                  >
-                    {/* Label */}
-                    <div className="relative min-w-0">
-                      <span
-                        className="absolute left-3 top-1/2
-                                   h-2 w-2 -translate-y-1/2
-                                   rounded-full"
-                        style={{
-                          backgroundColor:
-                            activeIndex >= 0
-                              ? COLORS[
-                                  activeIndex % COLORS.length
-                                ]
-                              : "transparent",
-                        }}
-                      />
-
+                      {/* Weight */}
                       <input
-                        type="text"
-                        aria-label="Entry name"
-                        value={entry.label}
+                        type="number"
+                        min={1}
+                        max={MAX_WEIGHT}
+                        step={1}
+                        aria-label={`Weight for ${entry.label}`}
+                        value={entry.weight}
                         disabled={spinning}
                         onChange={(event) =>
                           updateEntry(entry.id, {
-                            label: event.target.value,
+                            weight: normalizeWeight(
+                              Number(event.target.value)
+                            ),
                           })
                         }
-                        placeholder="New entry"
                         className="w-full rounded-md
-                                   border border-border
-                                   bg-background py-1.5
-                                   pl-7 pr-2 text-sm
-                                   outline-none
-                                   focus:border-accent"
+                                  border border-border
+                                  bg-background px-2 py-1.5
+                                  text-center text-sm
+                                  outline-none
+                                  focus:border-accent"
                       />
+
+                      {/* Probability */}
+                      <span className="text-right text-xs
+                                      tabular-nums text-muted">
+                        {probability.toFixed(1)}%
+                      </span>
+
+                      {/* Remove */}
+                      <button
+                        type="button"
+                        disabled={spinning}
+                        aria-label={`Remove ${entry.label}`}
+                        onClick={() =>
+                          removeEntry(entry.id)
+                        }
+                        className="flex items-center
+                                  justify-center
+                                  text-muted transition-colors
+                                  hover:text-red-400
+                                  disabled:opacity-40"
+                      >
+                        <X size={16} />
+                      </button>
                     </div>
+                  );
+                })}
+              </div>
 
-                    {/* Weight */}
-                    <input
-                      type="number"
-                      min={1}
-                      max={MAX_WEIGHT}
-                      step={1}
-                      aria-label={`Weight for ${entry.label}`}
-                      value={entry.weight}
-                      disabled={spinning}
-                      onChange={(event) =>
-                        updateEntry(entry.id, {
-                          weight: normalizeWeight(
-                            Number(event.target.value)
-                          ),
-                        })
-                      }
-                      className="w-full rounded-md
-                                 border border-border
-                                 bg-background px-2 py-1.5
-                                 text-center text-sm
-                                 outline-none
-                                 focus:border-accent"
-                    />
+              {/* Weighted actions */}
+              <div className="mt-4 flex flex-wrap
+                              items-center justify-between
+                              gap-3">
+                <button
+                  type="button"
+                  onClick={addEntry}
+                  disabled={
+                    spinning ||
+                    settings.entries.length >= MAX_ENTRIES
+                  }
+                  className="inline-flex items-center
+                            gap-2 text-sm text-accent
+                            hover:opacity-80
+                            disabled:opacity-40"
+                >
+                  <Plus size={15} />
+                  Add entry
+                </button>
 
-                    {/* Probability */}
-                    <span className="text-right text-xs
-                                     tabular-nums text-muted">
-                      {probability.toFixed(1)}%
-                    </span>
+                <button
+                  type="button"
+                  onClick={resetWeights}
+                  disabled={spinning}
+                  className="text-xs text-muted
+                            hover:text-foreground
+                            disabled:opacity-40"
+                >
+                  Reset weights
+                </button>
+              </div>
 
-                    {/* Remove */}
-                    <button
-                      type="button"
-                      disabled={spinning}
-                      aria-label={`Remove ${entry.label}`}
-                      onClick={() =>
-                        removeEntry(entry.id)
-                      }
-                      className="flex items-center
-                                 justify-center
-                                 text-muted transition-colors
-                                 hover:text-red-400
-                                 disabled:opacity-40"
-                    >
-                      <X size={16} />
-                    </button>
-                  </div>
-                );
-              })}
+              <div className="mt-4 flex justify-between
+                              border-t border-border pt-4
+                              text-xs text-muted">
+                <span>Total weight</span>
+                <span className="tabular-nums">
+                  {totalWeight}
+                </span>
+              </div>
             </div>
+          )}
 
-            {/* Weighted actions */}
-            <div className="mt-4 flex flex-wrap
-                            items-center justify-between
-                            gap-3">
+          {/* Wheel settings */}
+          <div className="mt-5 border-t border-border pt-5">
+            <h3 className="text-xs font-medium uppercase
+                          tracking-wider text-muted">
+              Settings
+            </h3>
+
+            <div className="mt-4 flex items-center
+                            justify-between gap-4">
+
+              <div>
+                <p
+                  id="remove-winner-label"
+                  className="text-sm font-medium"
+                >
+                  Remove winner after spinning
+                </p>
+
+                <p
+                  id="remove-winner-description"
+                  className="mt-1 text-xs text-muted"
+                >
+                  Automatically remove the selected entry.
+                </p>
+              </div>
+
               <button
                 type="button"
-                onClick={addEntry}
-                disabled={
-                  spinning ||
-                  settings.entries.length >= MAX_ENTRIES
-                }
-                className="inline-flex items-center
-                           gap-2 text-sm text-accent
-                           hover:opacity-80
-                           disabled:opacity-40"
-              >
-                <Plus size={15} />
-                Add entry
-              </button>
-
-              <button
-                type="button"
-                onClick={resetWeights}
+                role="switch"
+                aria-checked={settings.removeWinner}
+                aria-labelledby="remove-winner-label"
+                aria-describedby="remove-winner-description"
                 disabled={spinning}
-                className="text-xs text-muted
-                           hover:text-foreground
-                           disabled:opacity-40"
-              >
-                Reset weights
-              </button>
-            </div>
-
-            <div className="mt-4 flex justify-between
-                            border-t border-border pt-4
-                            text-xs text-muted">
-              <span>Total weight</span>
-              <span className="tabular-nums">
-                {totalWeight}
-              </span>
-            </div>
-          </div>
-        )}
-
-        {/* Wheel settings */}
-        <div className="mt-5 border-t border-border pt-5">
-          <h3 className="text-xs font-medium uppercase
-                        tracking-wider text-muted">
-            Settings
-          </h3>
-
-          <div className="mt-4 flex items-center
-                          justify-between gap-4">
-
-            <div>
-              <p
-                id="remove-winner-label"
-                className="text-sm font-medium"
-              >
-                Remove winner after spinning
-              </p>
-
-              <p
-                id="remove-winner-description"
-                className="mt-1 text-xs text-muted"
-              >
-                Automatically remove the selected entry.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              role="switch"
-              aria-checked={settings.removeWinner}
-              aria-labelledby="remove-winner-label"
-              aria-describedby="remove-winner-description"
-              disabled={spinning}
-              onClick={toggleRemoveWinner}
-              className={`relative inline-flex h-6 w-11
-                          shrink-0 items-center rounded-full
-                          transition-colors
-                          focus-visible:outline-2
-                          focus-visible:outline-accent
-                          focus-visible:outline-offset-2
-                          disabled:opacity-40 ${
-                settings.removeWinner
-                  ? "bg-accent"
-                  : "bg-muted/30"
-              }`}
-            >
-              <span
-                className={`inline-block h-4 w-4
-                            rounded-full bg-white
-                            transition-transform ${
+                onClick={toggleRemoveWinner}
+                className={`relative inline-flex h-6 w-11
+                            shrink-0 items-center rounded-full
+                            transition-colors
+                            focus-visible:outline-2
+                            focus-visible:outline-accent
+                            focus-visible:outline-offset-2
+                            disabled:opacity-40 ${
                   settings.removeWinner
-                    ? "translate-x-6"
-                    : "translate-x-1"
-                }`}
-              />
-            </button>
-
-            {/* Confetti setting */}
-            <div className="mt-3 flex items-center
-                            justify-between gap-4">
-              <div>
-                <p
-                  id="show-confetti-label"
-                  className="text-sm font-medium"
-                >
-                  Show confetti
-                </p>
-
-                <p
-                  id="show-confetti-description"
-                  className="mt-1 text-xs text-muted"
-                >
-                  Celebrate when a winner is selected.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                role="switch"
-                aria-checked={settings.showConfetti}
-                aria-labelledby="show-confetti-label"
-                aria-describedby="show-confetti-description"
-                disabled={spinning}
-                onClick={toggleConfetti}
-                className={`relative inline-flex h-6 w-11
-                            shrink-0 items-center rounded-full
-                            transition-colors
-                            focus-visible:outline-2
-                            focus-visible:outline-accent
-                            focus-visible:outline-offset-2
-                            disabled:opacity-40 ${
-                  settings.showConfetti
                     ? "bg-accent"
                     : "bg-muted/30"
                 }`}
@@ -980,71 +1370,125 @@ export default function DecisionWheel() {
                   className={`inline-block h-4 w-4
                               rounded-full bg-white
                               transition-transform ${
+                    settings.removeWinner
+                      ? "translate-x-6"
+                      : "translate-x-1"
+                  }`}
+                />
+              </button>
+
+              {/* Confetti setting */}
+              <div className="mt-3 flex items-center
+                              justify-between gap-4">
+                <div>
+                  <p
+                    id="show-confetti-label"
+                    className="text-sm font-medium"
+                  >
+                    Show confetti
+                  </p>
+
+                  <p
+                    id="show-confetti-description"
+                    className="mt-1 text-xs text-muted"
+                  >
+                    Celebrate when a winner is selected.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.showConfetti}
+                  aria-labelledby="show-confetti-label"
+                  aria-describedby="show-confetti-description"
+                  disabled={spinning}
+                  onClick={toggleConfetti}
+                  className={`relative inline-flex h-6 w-11
+                              shrink-0 items-center rounded-full
+                              transition-colors
+                              focus-visible:outline-2
+                              focus-visible:outline-accent
+                              focus-visible:outline-offset-2
+                              disabled:opacity-40 ${
                     settings.showConfetti
-                      ? "translate-x-6"
-                      : "translate-x-1"
+                      ? "bg-accent"
+                      : "bg-muted/30"
                   }`}
-                />
-              </button>
-            </div>
-
-            {/* Sound setting */}
-            <div className="mt-3 flex items-center
-                            justify-between gap-4">
-              <div>
-                <p
-                  id="sound-enabled-label"
-                  className="text-sm font-medium"
                 >
-                  Spinning sound
-                </p>
-
-                <p
-                  id="sound-enabled-description"
-                  className="mt-1 text-xs text-muted"
-                >
-                  Play a ticking sound while spinning.
-                </p>
+                  <span
+                    className={`inline-block h-4 w-4
+                                rounded-full bg-white
+                                transition-transform ${
+                      settings.showConfetti
+                        ? "translate-x-6"
+                        : "translate-x-1"
+                    }`}
+                  />
+                </button>
               </div>
 
-              <button
-                type="button"
-                role="switch"
-                aria-checked={settings.soundEnabled}
-                aria-labelledby="sound-enabled-label"
-                aria-describedby="sound-enabled-description"
-                disabled={spinning}
-                onClick={toggleSound}
-                className={`relative inline-flex h-6 w-11
-                            shrink-0 items-center rounded-full
-                            transition-colors
-                            focus-visible:outline-2
-                            focus-visible:outline-accent
-                            focus-visible:outline-offset-2
-                            disabled:opacity-40 ${
-                  settings.soundEnabled
-                    ? "bg-accent"
-                    : "bg-muted/30"
-                }`}
-              >
-                <span
-                  className={`inline-block h-4 w-4
-                              rounded-full bg-white
-                              transition-transform ${
+              {/* Sound setting */}
+              <div className="mt-3 flex items-center
+                              justify-between gap-4">
+                <div>
+                  <p
+                    id="sound-enabled-label"
+                    className="text-sm font-medium"
+                  >
+                    Spinning sound
+                  </p>
+
+                  <p
+                    id="sound-enabled-description"
+                    className="mt-1 text-xs text-muted"
+                  >
+                    Play a ticking sound while spinning.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.soundEnabled}
+                  aria-labelledby="sound-enabled-label"
+                  aria-describedby="sound-enabled-description"
+                  disabled={spinning}
+                  onClick={toggleSound}
+                  className={`relative inline-flex h-6 w-11
+                              shrink-0 items-center rounded-full
+                              transition-colors
+                              focus-visible:outline-2
+                              focus-visible:outline-accent
+                              focus-visible:outline-offset-2
+                              disabled:opacity-40 ${
                     settings.soundEnabled
-                      ? "translate-x-6"
-                      : "translate-x-1"
+                      ? "bg-accent"
+                      : "bg-muted/30"
                   }`}
-                />
-              </button>
+                >
+                  <span
+                    className={`inline-block h-4 w-4
+                                rounded-full bg-white
+                                transition-transform ${
+                      settings.soundEnabled
+                        ? "translate-x-6"
+                        : "translate-x-1"
+                    }`}
+                  />
+                </button>
+              </div>
             </div>
           </div>
-        </div>
 
-        <p className="mt-5 text-center text-xs text-muted">
-          Your options and settings are saved automatically
-          on this device.
-        </p>
+          {/* <p className="mt-5 text-center text-xs text-muted">
+            {storageError
+              ? "Your latest changes could not be saved."
+              : activeWheel
+                ? `Changes to "${activeWheel.name}" are saved automatically.`
+                : "Your current draft is stored on this device. Save it to keep it in My wheels."}
+          </p> */}
+        </div>
       </div>
     </div>
   );

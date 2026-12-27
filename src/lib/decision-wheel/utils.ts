@@ -2,6 +2,7 @@ import type {
   WheelEntry,
   WheelSegment,
   WheelMode,
+  WheelSettings,
 } from "./types";
 
 export const TAU = Math.PI * 2;
@@ -167,5 +168,27 @@ export function getPointerSegmentIndex(
     (segment) =>
       pointerAngle >= segment.startAngle &&
       pointerAngle < segment.endAngle
+  );
+}
+
+export function areSettingsEqual(
+  first: WheelSettings,
+  second: WheelSettings
+): boolean {
+  return (
+    first.text === second.text &&
+    first.mode === second.mode &&
+    first.removeWinner === second.removeWinner &&
+    first.showConfetti === second.showConfetti &&
+    first.soundEnabled === second.soundEnabled &&
+    first.entries.length === second.entries.length &&
+    first.entries.every((entry, index) => {
+      const other = second.entries[index];
+
+      return (
+        entry.label === other.label &&
+        entry.weight === other.weight
+      );
+    })
   );
 }

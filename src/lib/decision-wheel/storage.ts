@@ -70,7 +70,9 @@ export function getServerSnapshot() {
   return DEFAULT_SNAPSHOT;
 }
 
-export function saveSettings(settings: WheelSettings) {
+export function saveSettings(
+  settings: WheelSettings
+): boolean {
   try {
     localStorage.setItem(
       STORAGE_KEY,
@@ -78,8 +80,10 @@ export function saveSettings(settings: WheelSettings) {
     );
 
     window.dispatchEvent(new Event(STORAGE_EVENT));
+
+    return true;
   } catch {
-    // The wheel still works without storage.
+    return false;
   }
 }
 
