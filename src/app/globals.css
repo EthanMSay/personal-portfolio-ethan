@@ -130,3 +130,59 @@ body {
     scroll-behavior: auto;
   }
 }
+
+/* Theme transition */
+
+@property --background {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #f8f7f4;
+}
+
+@property --foreground {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #202020;
+}
+
+@property --muted {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #666666;
+}
+
+@property --surface {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #efeeea;
+}
+
+@property --border {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #dcdad5;
+}
+
+@property --accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #4d609d;
+}
+
+html {
+  transition-property:
+    --background,
+    --foreground,
+    --muted,
+    --surface,
+    --border,
+    --accent;
+  transition-duration: 800ms;
+  transition-timing-function: ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    transition-duration: 0ms;
+  }
+}

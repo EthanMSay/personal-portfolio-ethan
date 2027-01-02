@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowUpRight, Dices } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { experiments } from "@/data/experiments";
 
 export const metadata: Metadata = {
@@ -41,11 +41,11 @@ export default function PlaygroundPage() {
             >
               <div className="flex aspect-[16/9] items-center
                               justify-center bg-accent/5">
-                <Dices
+                <experiment.icon
                   size={64}
                   strokeWidth={1}
                   className="text-accent transition-transform
-                             duration-300 group-hover:rotate-12"
+                            duration-300 group-hover:rotate-12"
                 />
               </div>
 
